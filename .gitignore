@@ -1,0 +1,13 @@
+# Local runtime database (contains TVH credentials & API keys)
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Python caches & env
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.log

@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TVH EPG Hub</title>
+<style>
+  :root {
+    --bg: #0d1117; --surface: #161b22; --surface2: #1f2630; --border: #30363d;
+    --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff; --green: #3fb950;
+    --yellow: #d29922; --red: #f85149; --purple: #bc8cff; --orange: #f0883e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); font-size: 14px; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 20; }
+  header h1 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--surface2); border: 1px solid var(--border); }
+  .b-ok, .b-matched { background: rgba(63,185,80,.15); color: var(--green); border-color: rgba(63,185,80,.4); }
+  .b-fuzzy, .b-warn { background: rgba(210,153,34,.15); color: var(--yellow); border-color: rgba(210,153,34,.4); }
+  .b-override { background: rgba(188,140,255,.15); color: var(--purple); border-color: rgba(188,140,255,.4); }
+  .b-ambiguous, .b-conflict { background: rgba(240,136,62,.15); color: var(--orange); border-color: rgba(240,136,62,.4); }
+  .b-error, .b-unmatched { background: rgba(248,81,73,.15); color: var(--red); border-color: rgba(248,81,73,.4); }
+  .b-ignored { background: rgba(139,148,158,.15); color: var(--muted); border-color: rgba(139,148,158,.4); }
+  nav { display: flex; gap: 4px; padding: 0 20px; background: var(--surface); border-bottom: 1px solid var(--border); overflow-x: auto; }
+  nav button { background: none; border: none; color: var(--muted); padding: 11px 16px; cursor: pointer; font-size: 13px; font-weight: 600; border-bottom: 2px solid transparent; white-space: nowrap; }
+  nav button:hover { color: var(--text); }
+  nav button.active { color: var(--accent); border-bottom-color: var(--accent); }
+  main { max-width: 1360px; margin: 0 auto; padding: 20px; }
+  .tab { display: none; }
+  .tab.active { display: block; }
+  .grid { display: grid; gap: 16px; }
+  .grid-4 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .grid-2 { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .card h2, .card h3 { margin: 0 0 12px 0; font-size: 15px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .stat-val { font-size: 26px; font-weight: 700; margin: 4px 0; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .btn { background: var(--surface2); color: var(--text); border: 1px solid var(--border); padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 500; }
+  .btn:hover { border-color: var(--accent); }
+  .btn-primary { background: #1f6feb; border-color: #388bfd; color: #fff; }
+  .btn-primary:hover { background: #388bfd; }
+  .btn-danger { background: rgba(248,81,73,.15); border-color: rgba(248,81,73,.4); color: var(--red); }
+  .btn-sm { padding: 4px 8px; font-size: 12px; }
+  input, select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 13px; width: 100%; font-family: inherit; }
+  textarea, pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; background: rgba(255,255,255,.02); }
+  tr:hover td { background: rgba(255,255,255,.02); }
+  pre.console { background: #090c10; border: 1px solid var(--border); border-radius: 6px; padding: 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; margin: 8px 0 0 0; color: #c9d1d9; }
+  .tag-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 140px; overflow-y: auto; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--border); cursor: pointer; font-size: 12px; user-select: none; }
+  .chip.selected { background: rgba(88,166,255,.2); border-color: var(--accent); color: var(--accent); }
+  .key-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; margin-bottom: 6px; }
+  .key-item input[type=checkbox] { width: auto; }
+  #toast { position: fixed; bottom: 20px; right: 20px; background: var(--surface2); border: 1px solid var(--accent); color: var(--text); padding: 10px 16px; border-radius: 8px; display: none; z-index: 99; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+</style>
+</head>
+<body>
+<header>
+  <h1>📺 TVH EPG Hub <span class="badge">v1.0</span></h1>
+  <div class="row">
+    <span id="hdr-tvh" class="badge">TVH: checking...</span>
+    <span id="hdr-sock" class="badge">Socket: checking...</span>
+    <button class="btn btn-sm" onclick="syncTvh()">↻ Sync TVH Channels &amp; Tags</button>
+  </div>
+</header>
+
+<nav>
+  <button class="active" onclick="showTab('dashboard', this)">Dashboard</button>
+  <button onclick="showTab('grabbers', this)">Grabbers</button>
+  <button onclick="showTab('mapping', this)">Mapping</button>
+  <button onclick="showTab('pipeline', this)">Post-Processing</button>
+  <button onclick="showTab('ingest', this)">JSON Ingest API</button>
+  <button onclick="showTab('logs', this)">Logs &amp; Settings</button>
+</nav>
+
+<main>
+  <!-- 1. DASHBOARD -->
+  <section id="tab-dashboard" class="tab active">
+    <div class="grid grid-4" style="margin-bottom:16px">
+      <div class="card"><div class="muted">Tvheadend Server</div><div id="d-tvh" class="stat-val">—</div><div id="d-tvh-sub" class="muted"></div></div>
+      <div class="card"><div class="muted">XMLTV Socket</div><div id="d-sock" class="stat-val">—</div><div id="d-sock-sub" class="muted"></div></div>
+      <div class="card"><div class="muted">Cached Channels / Tags</div><div id="d-ch" class="stat-val">—</div><div id="d-ch-sub" class="muted">from Tvheadend API</div></div>
+      <div class="card"><div class="muted">Live EPG Coverage</div><div id="d-cov" class="stat-val">—</div><div id="d-cov-sub" class="muted"></div></div>
+    </div>
+    <div class="card">
+      <h2>Active Grabbers <button class="btn btn-sm btn-primary" onclick="showTab('grabbers', document.querySelectorAll('nav button')[1])">+ Manage Grabbers</button></h2>
+      <table>
+        <thead><tr><th>Name</th><th>Kind</th><th>Schedule</th><th>Next Run</th><th>Last Status</th><th>Actions</th></tr></thead>
+        <tbody id="d-grabbers"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>Recent Runs</h2>
+      <table>
+        <thead><tr><th>Started</th><th>Grabber</th><th>Status</th><th>Matched</th><th>Unmatched</th><th>Programmes In → Out</th></tr></thead>
+        <tbody id="d-runs"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 2. GRABBERS -->
+  <section id="tab-grabbers" class="tab">
+    <div class="card">
+      <h2 id="g-form-title">+ Add Grabber</h2>
+      <input type="hidden" id="g-id" />
+      <div class="form-grid">
+        <div><label>Name</label><input id="g-name" placeholder="e.g. UK Schedules Direct" /></div>
+        <div><label>Source Type</label>
+          <select id="g-kind">
+            <option value="url">url (HTTP/HTTPS + auto-unzip .gz/.zip/.xz)</option>
+            <option value="file">file:// (Static local file + auto-unzip)</option>
+            <option value="pipe">pipe:// (Run script outputting XMLTV)</option>
+          </select>
+        </div>
+        <div><label>Priority (lower wins overlap)</label><input id="g-prio" type="number" value="100" /></div>
+        <div><label>Timeout (s)</label><input id="g-timeout" type="number" value="120" /></div>
+      </div>
+      <div class="form-grid">
+        <div style="grid-column: span 2"><label>Target URL / File Path / Pipe Command</label><input id="g-target" placeholder="http://localhost:51969/tvxml.xml  OR  file:///path/epg.xml.gz  OR  pipe://python3 /path/script.py" /></div>
+        <div><label>Cron Schedule (UTC) <span id="g-cron-preview" class="muted"></span></label><input id="g-cron" value="0 */6 * * *" oninput="previewCron(this.value)" /></div>
+      </div>
+      <div class="form-grid">
+        <div><label>HTTP Headers (JSON, optional)</label><input id="g-headers" value="{}" /></div>
+        <div style="display:flex;align-items:flex-end;gap:10px">
+          <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer"><input type="checkbox" id="g-enabled" checked style="width:auto" /> Enabled</label>
+          <button class="btn btn-primary" onclick="saveGrabber()">Save Grabber</button>
+          <button class="btn" onclick="resetGrabberForm()">Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Configured Grabbers</h2>
+      <table>
+        <thead><tr><th>Prio</th><th>Name</th><th>Kind &amp; Target</th><th>Cron / Next Runs</th><th>Last Run</th><th>Actions</th></tr></thead>
+        <tbody id="g-list"></tbody>
+      </table>
+      <div id="g-live-box" style="display:none;margin-top:14px">
+        <div class="row" style="justify-content:space-between"><strong>Live Run / Test Output</strong><button class="btn btn-sm" onclick="document.getElementById('g-live-box').style.display='none'">Close</button></div>
+        <pre id="g-live-log" class="console"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. MAPPING -->
+  <section id="tab-mapping" class="tab">
+    <div class="card">
+      <h2>Per-Grabber Tag-Scoped Mapping Rules</h2>
+      <div class="form-grid">
+        <div>
+          <label>Select Grabber</label>
+          <select id="m-grabber" onchange="loadMappingForGrabber()"></select>
+        </div>
+        <div>
+          <label>Name Matching Strictness</label>
+          <select id="m-namemode" onchange="toggleFuzzySlider()">
+            <option value="exact">Exact string match</option>
+            <option value="normalized" selected>Normalized (strip HD/UHD/+1/region tags)</option>
+            <option value="fuzzy">Fuzzy (RapidFuzz token_set_ratio)</option>
+          </select>
+        </div>
+        <div id="m-fuzzy-wrap">
+          <label>Fuzzy Threshold: <strong id="m-thresh-val">88</strong>%</label>
+          <input type="range" id="m-thresh" min="60" max="100" value="88" oninput="document.getElementById('m-thresh-val').textContent=this.value" />
+        </div>
+      </div>
+
+      <div class="grid grid-2" style="margin-bottom:12px">
+        <div>
+          <label>Restrict Target Channels to TVH Tags (empty = all channels)</label>
+          <div id="m-tags" class="tag-chips"></div>
+        </div>
+        <div>
+          <label>Matching Keys (evaluated in priority order)</label>
+          <div id="m-keys"></div>
+          <label style="display:flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer">
+            <input type="checkbox" id="m-reqall" style="width:auto" /> Require ALL selected keys to agree on the same channel
+          </label>
+        </div>
+      </div>
+
+      <div class="row">
+        <button class="btn btn-primary" onclick="saveMatchRule()">Save Mapping Rules</button>
+        <button class="btn" onclick="previewMapping()">🔍 Preview / Dry-Run Mapping</button>
+        <span id="m-summary" class="muted"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Mapping Preview &amp; Manual Overrides
+        <div class="row">
+          <select id="m-filter" style="width:160px" onchange="renderMappingTable()">
+            <option value="all">All statuses</option>
+            <option value="matched">Matched</option>
+            <option value="fuzzy">Fuzzy</option>
+            <option value="override">Override</option>
+            <option value="ambiguous">Ambiguous</option>
+            <option value="conflict">Conflict</option>
+            <option value="unmatched">Unmatched</option>
+            <option value="ignored">Ignored</option>
+          </select>
+          <input id="m-search" placeholder="Filter channels..." style="width:200px" oninput="renderMappingTable()" />
+        </div>
+      </h2>
+      <table>
+        <thead><tr><th>XMLTV ID</th><th>XMLTV Name</th><th>Status</th><th>Method / Score</th><th>Mapped TVH Channel</th><th>Override</th></tr></thead>
+        <tbody id="m-table"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 4. POST-PROCESSING PIPELINE -->
+  <section id="tab-pipeline" class="tab">
+    <div class="card">
+      <h2>+ Add Post-Processing Script</h2>
+      <div class="row" style="margin-bottom:10px" id="p-builtins"></div>
+      <div class="form-grid">
+        <div><label>Step Name</label><input id="p-name" placeholder="e.g. DVB Genre Mapper" /></div>
+        <div><label>Scope</label><select id="p-scope"><option value="">Global (all grabbers)</option></select></div>
+        <div><label>I/O Format</label><select id="p-fmt"><option value="xmltv">xmltv (stdin/stdout XML)</option><option value="json">json (stdin/stdout JSON)</option></select></div>
+        <div><label>On Failure</label><select id="p-fail"><option value="skip">skip (keep previous payload)</option><option value="abort">abort (fail run)</option></select></div>
+      </div>
+      <div class="form-grid">
+        <div style="grid-column: span 2"><label>Command</label><input id="p-cmd" placeholder="python3 /path/to/tvh-epg-hub/scripts/genre_dvb.py" /></div>
+        <div><label>Timeout (s)</label><input id="p-timeout" type="number" value="60" /></div>
+        <div><label>Env Vars (JSON)</label><input id="p-env" value="{}" /></div>
+      </div>
+      <button class="btn btn-primary" onclick="createPostproc()">Add Step</button>
+    </div>
+
+    <div class="card">
+      <h2>Pipeline Steps (executed in order before channel matching)</h2>
+      <table>
+        <thead><tr><th>Order</th><th>Scope</th><th>Name</th><th>Command</th><th>Format</th><th>On Fail</th><th>Actions</th></tr></thead>
+        <tbody id="p-list"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Test Post-Processor on Sample XMLTV</h2>
+      <div class="row" style="margin-bottom:8px">
+        <select id="p-test-id" style="width:280px"></select>
+        <button class="btn btn-primary" onclick="testPostproc()">Run Sample Test &amp; Diff</button>
+      </div>
+      <textarea id="p-sample" rows="7">&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;tv&gt;
+  &lt;channel id="ch1"&gt;&lt;display-name&gt;BBC One HD&lt;/display-name&gt;&lt;/channel&gt;
+  &lt;programme channel="ch1" start="20261212200000 +0000" stop="20261212210000 +0000"&gt;
+    &lt;title lang="en"&gt;Match of the Day&lt;/title&gt;
+    &lt;desc lang="en"&gt;S04E13 Live Premier League football highlights and analysis.&lt;/desc&gt;
+    &lt;category&gt;Soccer&lt;/category&gt;
+  &lt;/programme&gt;
+&lt;/tv&gt;</textarea>
+      <pre id="p-diff" class="console" style="display:none"></pre>
+    </div>
+  </section>
+
+  <!-- 5. JSON INGEST -->
+  <section id="tab-ingest" class="tab">
+    <div class="grid grid-2">
+      <div class="card">
+        <h2>API Bearer Tokens (<code>POST /api/v1/epg</code>)</h2>
+        <div class="row" style="margin-bottom:10px">
+          <input id="t-label" placeholder="Token label (e.g. my-epg-pusher)" style="flex:1" />
+          <button class="btn btn-primary" onclick="createToken()">Generate Token</button>
+        </div>
+        <div id="t-created" style="display:none;margin-bottom:10px;padding:10px;background:rgba(63,185,80,.1);border:1px solid var(--green);border-radius:6px">
+          <div class="muted">Copy this token now — it will not be shown again:</div>
+          <code id="t-raw" style="word-break:break-all;color:var(--green)"></code>
+        </div>
+        <table>
+          <thead><tr><th>Label</th><th>Prefix</th><th>Created</th><th></th></tr></thead>
+          <tbody id="t-list"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h2>DeltaMikeCharlie JSON EPG Schema &amp; Example</h2>
+        <p class="muted">Direct 1:1 Tvheadend channel UUID mapping with zero fuzzy matching. Supports multilingual fields, episode numbers, cast/credits, images, and DVB content codes.</p>
+        <pre class="console" style="margin-top:6px">curl -X POST http://127.0.0.1:8765/api/v1/epg \
+  -H "Authorization: Bearer &lt;TOKEN&gt;" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "channels": [{
+    "uuid": "&lt;tvh-channel-uuid&gt;",
+    "programmes": [{
+      "start": "2026-12-12T20:00:00Z",
+      "stop": "2026-12-12T21:00:00Z",
+      "title": {"eng": "Example Film", "deu": "Beispielfilm"},
+      "desc": {"eng": "Rich metadata pushed directly by UUID."},
+      "episode": {"season": 2, "episode": 5, "onscreen": "S02E05"},
+      "dvb_content": [16],
+      "credits": {"director": ["Jane Doe"], "actor": [{"name": "John Smith", "role": "Lead"}]},
+      "images": [{"url": "https://example.com/poster.jpg", "type": "poster"}],
+      "year": 2024, "new": true
+    }]
+  }]
+}'</pre>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Recent JSON Ingest Payloads</h2>
+      <table>
+        <thead><tr><th>Received</th><th>Token</th><th>Channels</th><th>Accepted Progs</th><th>Rejected</th><th>Error</th></tr></thead>
+        <tbody id="t-logs"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 6. LOGS & SETTINGS -->
+  <section id="tab-logs" class="tab">
+    <div class="card">
+      <h2>Tvheadend &amp; Hub Settings</h2>
+      <div class="form-grid">
+        <div><label>Tvheadend URL</label><input id="s-url" /></div>
+        <div><label>TVH Username</label><input id="s-user" /></div>
+        <div><label>TVH Password</label><input id="s-pass" type="password" /></div>
+        <div><label>XMLTV Socket Path</label><input id="s-sock" /></div>
+        <div><label>Channels per Socket Batch</label><input id="s-batch" type="number" /></div>
+        <div><label>Enforce 1:1 TVH epggrab Bindings</label><select id="s-bind"><option value="1">Yes (deterministic UUID link)</option><option value="0">No</option></select></div>
+        <div><label>Trigger TVH Internal Rerun After Push</label><select id="s-rerun"><option value="0">No (socket push is enough)</option><option value="1">Yes</option></select></div>
+      </div>
+      <button class="btn btn-primary" onclick="saveSettings()">Save Settings</button>
+    </div>
+
+    <div class="card">
+      <h2>Grabber Run History</h2>
+      <table>
+        <thead><tr><th>ID</th><th>Started</th><th>Grabber</th><th>Stage</th><th>Status</th><th>Matched / Unmatched</th><th>Progs In → Out</th><th>Log</th></tr></thead>
+        <tbody id="l-runs"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+let STATE = { grabbers: [], channels: [], tags: [], mappingRows: [], postprocs: [], keysOrder: ["tvg_id", "number", "name"], keysEnabled: new Set(["tvg_id", "number", "name"]), selectedTags: new Set() };
+
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.style.display = "block";
+  clearTimeout(window._tt);
+  window._tt = setTimeout(() => el.style.display = "none", 3200);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { headers: { "Content-Type": "application/json", ...(opts.headers || {}) }, ...opts });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function showTab(name, btn) {
+  document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+  document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
+  document.getElementById("tab-" + name).classList.add("active");
+  if (btn) btn.classList.add("active");
+  if (name === "dashboard") loadDashboard();
+  if (name === "grabbers") loadGrabbers();
+  if (name === "mapping") loadMappingTab();
+  if (name === "pipeline") loadPipeline();
+  if (name === "ingest") loadIngest();
+  if (name === "logs") loadLogsAndSettings();
+}
+
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+function badge(st) { return `<span class="badge b-${esc(st)}">${esc(st)}</span>`; }
+
+async function syncTvh() {
+  try {
+    const r = await api("/api/tvh/sync", { method: "POST" });
+    toast(`Synced ${r.channels} channels & ${r.tags} tags from Tvheadend`);
+    await loadTvhCache();
+    loadDashboard();
+  } catch (e) { toast("TVH sync failed: " + e.message); }
+}
+
+async function loadTvhCache() {
+  const r = await api("/api/tvh/channels");
+  STATE.channels = r.channels || [];
+  STATE.tags = r.tags || [];
+}
+
+async function loadDashboard() {
+  try {
+    const d = await api("/api/status");
+    const tvhOk = d.tvh?.ok;
+    const sockOk = d.socket?.exists && d.socket?.writable;
+    document.getElementById("hdr-tvh").className = "badge " + (tvhOk ? "b-ok" : "b-error");
+    document.getElementById("hdr-tvh").textContent = tvhOk ? `TVH: ${d.tvh.version}` : "TVH: offline";
+    document.getElementById("hdr-sock").className = "badge " + (sockOk ? "b-ok" : "b-warn");
+    document.getElementById("hdr-sock").textContent = sockOk ? "Socket: writable" : "Socket: unavailable";
+
+    document.getElementById("d-tvh").textContent = tvhOk ? "Connected" : "Offline";
+    document.getElementById("d-tvh-sub").textContent = tvhOk ? (d.tvh.version || "") : (d.tvh?.error || "");
+    document.getElementById("d-sock").textContent = sockOk ? "Ready" : (d.socket?.exists ? "Read-only" : "Missing");
+    document.getElementById("d-sock-sub").textContent = d.socket?.path || "";
+    document.getElementById("d-ch").textContent = `${d.channels_cached} / ${d.tags_cached}`;
+    document.getElementById("d-cov").textContent = d.coverage?.ok ? `${d.coverage.avg_hours_ahead}h avg` : "—";
+    document.getElementById("d-cov-sub").textContent = d.coverage?.ok ? `${d.coverage.channels_with_epg} channels (max ${d.coverage.max_hours_ahead}h)` : "Connect TVH to view";
+
+    document.getElementById("d-grabbers").innerHTML = (d.grabbers || []).map(g => `
+      <tr>
+        <td><strong>${esc(g.name)}</strong></td>
+        <td><code>${esc(g.kind)}</code></td>
+        <td><code>${esc(g.cron)}</code></td>
+        <td class="muted">${esc((g.next_runs||[])[0] || "—")}</td>
+        <td>${g.last_status ? badge(g.last_status) : '<span class="muted">never</span>'}</td>
+        <td><button class="btn btn-sm" onclick="runGrabberLive(${g.id})">▶ Run</button></td>
+      </tr>`).join("") || '<tr><td colspan="6" class="muted">No grabbers configured yet.</td></tr>';
+
+    document.getElementById("d-runs").innerHTML = (d.recent_runs || []).map(r => `
+      <tr>
+        <td class="muted">${esc(r.started)}</td>
+        <td>${esc(r.grabber_name)}</td>
+        <td>${badge(r.status)}</td>
+        <td>${r.channels_matched}</td>
+        <td>${r.unmatched}</td>
+        <td>${r.programmes_in} → ${r.programmes_out}</td>
+      </tr>`).join("") || '<tr><td colspan="6" class="muted">No runs recorded yet.</td></tr>';
+  } catch (e) { toast(e.message); }
+}
+
+// --- GRABBERS ---
+async function previewCron(expr) {
+  try {
+    const r = await api("/api/cron/preview?expr=" + encodeURIComponent(expr));
+    document.getElementById("g-cron-preview").textContent = r.valid ? ("Next: " + r.next_runs[0]) : "Invalid cron";
+  } catch {}
+}
+
+async function loadGrabbers() {
+  const r = await api("/api/grabbers");
+  STATE.grabbers = r.grabbers || [];
+  document.getElementById("g-list").innerHTML = STATE.grabbers.map(g => `
+    <tr>
+      <td>${g.priority}</td>
+      <td><strong>${esc(g.name)}</strong> ${g.enabled ? "" : '<span class="badge b-ignored">disabled</span>'}</td>
+      <td><code>${esc(g.kind)}</code> <span class="muted">${esc(g.target)}</span></td>
+      <td><code>${esc(g.cron)}</code><div class="muted">${(g.next_runs||[]).slice(0,2).map(esc).join("<br>")}</div></td>
+      <td>${g.last_status ? badge(g.last_status) : "—"}<div class="muted">${esc(g.last_run || "")}</div></td>
+      <td class="row">
+        <button class="btn btn-sm" onclick="testGrabber(${g.id})">Test</button>
+        <button class="btn btn-sm btn-primary" onclick="runGrabberLive(${g.id})">▶ Run</button>
+        <button class="btn btn-sm" onclick="editGrabber(${g.id})">Edit</button>
+        <button class="btn btn-sm btn-danger" onclick="deleteGrabber(${g.id})">Del</button>
+      </td>
+    </tr>`).join("") || '<tr><td colspan="6" class="muted">No grabbers yet. Add one above!</td></tr>';
+}
+
+function resetGrabberForm() {
+  document.getElementById("g-id").value = "";
+  document.getElementById("g-form-title").textContent = "+ Add Grabber";
+  document.getElementById("g-name").value = "";
+  document.getElementById("g-kind").value = "url";
+  document.getElementById("g-target").value = "";
+  document.getElementById("g-cron").value = "0 */6 * * *";
+  document.getElementById("g-prio").value = "100";
+  document.getElementById("g-timeout").value = "120";
+  document.getElementById("g-headers").value = "{}";
+  document.getElementById("g-enabled").checked = true;
+}
+
+function editGrabber(id) {
+  const g = STATE.grabbers.find(x => x.id === id);
+  if (!g) return;
+  document.getElementById("g-id").value = g.id;
+  document.getElementById("g-form-title").textContent = "Edit Grabber #" + g.id;
+  document.getElementById("g-name").value = g.name;
+  document.getElementById("g-kind").value = g.kind;
+  document.getElementById("g-target").value = g.target;
+  document.getElementById("g-cron").value = g.cron;
+  document.getElementById("g-prio").value = g.priority;
+  document.getElementById("g-timeout").value = g.timeout_s;
+  document.getElementById("g-headers").value = JSON.stringify(g.headers || {});
+  document.getElementById("g-enabled").checked = g.enabled;
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+async function saveGrabber() {
+  try {
+    const id = document.getElementById("g-id").value;
+    const body = {
+      name: document.getElementById("g-name").value.trim(),
+      kind: document.getElementById("g-kind").value,
+      target: document.getElementById("g-target").value.trim(),
+      cron: document.getElementById("g-cron").value.trim(),
+      priority: Number(document.getElementById("g-prio").value) || 100,
+      timeout_s: Number(document.getElementById("g-timeout").value) || 120,
+      headers: JSON.parse(document.getElementById("g-headers").value || "{}"),
+      enabled: document.getElementById("g-enabled").checked,
+    };
+    if (id) await api(`/api/grabbers/${id}`, { method: "PUT", body: JSON.stringify(body) });
+    else await api("/api/grabbers", { method: "POST", body: JSON.stringify(body) });
+    toast("Grabber saved");
+    resetGrabberForm();
+    loadGrabbers();
+  } catch (e) { toast("Error: " + e.message); }
+}
+
+async function deleteGrabber(id) {
+  if (!confirm("Delete this grabber?")) return;
+  await api(`/api/grabbers/${id}`, { method: "DELETE" });
+  toast("Deleted");
+  loadGrabbers();
+}
+
+async function testGrabber(id) {
+  const box = document.getElementById("g-live-box");
+  const log = document.getElementById("g-live-log");
+  box.style.display = "block";
+  log.textContent = "Testing fetch & decompression...";
+  try {
+    const r = await api(`/api/grabbers/${id}/test`, { method: "POST" });
+    log.textContent = `✓ ${r.info}\nElapsed: ${r.elapsed_s}s\nCompression: ${r.compression}\nChannels: ${r.channels}\nProgrammes: ${r.programmes}\n\nSample channels:\n` +
+      (r.sample_channels || []).map(c => `  - [${c.id}] ${c.names.join(" / ")} ${c.lcn ? "(LCN " + c.lcn + ")" : ""}`).join("\n");
+  } catch (e) { log.textContent = "ERROR: " + e.message; }
+}
+
+async function runGrabberLive(id) {
+  showTab("grabbers", document.querySelectorAll("nav button")[1]);
+  const box = document.getElementById("g-live-box");
+  const log = document.getElementById("g-live-log");
+  box.style.display = "block";
+  log.textContent = "Connecting to live log stream...\n";
+  const es = new EventSource(`/api/grabbers/${id}/stream`);
+  es.onmessage = (ev) => { log.textContent += ev.data + "\n"; log.scrollTop = log.scrollHeight; };
+  es.addEventListener("done", () => { es.close(); loadGrabbers(); });
+  es.onerror = () => { es.close(); };
+  await api(`/api/grabbers/${id}/run?background=true`, { method: "POST" });
+}
+
+// --- MAPPING ---
+async function loadMappingTab() {
+  await Promise.all([loadGrabbers(), loadTvhCache()]);
+  const sel = document.getElementById("m-grabber");
+  const prev = sel.value;
+  sel.innerHTML = STATE.grabbers.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join("");
+  if (prev && STATE.grabbers.some(g => String(g.id) === prev)) sel.value = prev;
+  loadMappingForGrabber();
+}
+
+function renderTagChips() {
+  const el = document.getElementById("m-tags");
+  if (!STATE.tags.length) {
+    el.innerHTML = '<span class="muted">No TVH tags cached. Click "Sync TVH Channels & Tags" in header.</span>';
+    return;
+  }
+  el.innerHTML = STATE.tags.map(t => {
+    const sel = STATE.selectedTags.has(t.uuid) ? "selected" : "";
+    return `<span class="chip ${sel}" onclick="toggleTag('${t.uuid}')">${esc(t.name)}</span>`;
+  }).join("");
+}
+
+function toggleTag(uuid) {
+  if (STATE.selectedTags.has(uuid)) STATE.selectedTags.delete(uuid);
+  else STATE.selectedTags.add(uuid);
+  renderTagChips();
+}
+
+function renderKeysList() {
+  const labels = { tvg_id: "tvg-id / XMLTV ID", number: "Channel Number (LCN)", name: "Channel Name" };
+  document.getElementById("m-keys").innerHTML = STATE.keysOrder.map((k, idx) => `
+    <div class="key-item">
+      <input type="checkbox" ${STATE.keysEnabled.has(k) ? "checked" : ""} onchange="toggleKey('${k}', this.checked)" />
+      <span style="flex:1"><strong>${labels[k] || k}</strong></span>
+      <button class="btn btn-sm" ${idx===0?"disabled":""} onclick="moveKey(${idx},-1)">↑</button>
+      <button class="btn btn-sm" ${idx===STATE.keysOrder.length-1?"disabled":""} onclick="moveKey(${idx},1)">↓</button>
+    </div>`).join("");
+}
+
+function toggleKey(k, on) { if (on) STATE.keysEnabled.add(k); else STATE.keysEnabled.delete(k); }
+function moveKey(idx, dir) {
+  const j = idx + dir;
+  if (j < 0 || j >= STATE.keysOrder.length) return;
+  [STATE.keysOrder[idx], STATE.keysOrder[j]] = [STATE.keysOrder[j], STATE.keysOrder[idx]];
+  renderKeysList();
+}
+function toggleFuzzySlider() {
+  document.getElementById("m-fuzzy-wrap").style.opacity = document.getElementById("m-namemode").value === "fuzzy" ? "1" : "0.4";
+}
+
+function loadMappingForGrabber() {
+  const gid = Number(document.getElementById("m-grabber").value);
+  const g = STATE.grabbers.find(x => x.id === gid);
+  if (!g) return;
+  const r = g.match_rule || {};
+  STATE.selectedTags = new Set(r.tag_uuids || []);
+  const savedKeys = r.keys || ["tvg_id", "number", "name"];
+  const allKeys = ["tvg_id", "number", "name"];
+  STATE.keysOrder = [...savedKeys, ...allKeys.filter(k => !savedKeys.includes(k))];
+  STATE.keysEnabled = new Set(savedKeys);
+  document.getElementById("m-namemode").value = r.name_mode || "normalized";
+  document.getElementById("m-thresh").value = r.fuzzy_threshold ?? 88;
+  document.getElementById("m-thresh-val").textContent = r.fuzzy_threshold ?? 88;
+  document.getElementById("m-reqall").checked = !!r.require_all;
+  renderTagChips();
+  renderKeysList();
+  toggleFuzzySlider();
+  api(`/api/grabbers/${gid}/mappings`).then(res => {
+    STATE.mappingRows = res.mappings || [];
+    renderMappingTable();
+  });
+}
+
+function currentMatchRulePayload() {
+  return {
+    tag_uuids: Array.from(STATE.selectedTags),
+    keys: STATE.keysOrder.filter(k => STATE.keysEnabled.has(k)),
+    name_mode: document.getElementById("m-namemode").value,
+    fuzzy_threshold: Number(document.getElementById("m-thresh").value),
+    require_all: document.getElementById("m-reqall").checked,
+  };
+}
+
+async function saveMatchRule() {
+  const gid = Number(document.getElementById("m-grabber").value);
+  await api(`/api/grabbers/${gid}/match-rule`, { method: "PUT", body: JSON.stringify(currentMatchRulePayload()) });
+  toast("Mapping rules saved");
+  loadGrabbers();
+}
+
+async function previewMapping() {
+  const gid = Number(document.getElementById("m-grabber").value);
+  document.getElementById("m-summary").textContent = "Running dry-run preview...";
+  try {
+    const r = await api(`/api/grabbers/${gid}/mapping/preview`, {
+      method: "POST",
+      body: JSON.stringify(currentMatchRulePayload()),
+    });
+    STATE.mappingRows = r.rows || [];
+    const c = r.counts || {};
+    document.getElementById("m-summary").textContent =
+      `TVH Covered: ${r.tvh_covered ?? 0} / ${r.total_tvh_channels} | XMLTV Matched: ${(c.matched||0)+(c.fuzzy||0)+(c.override||0)} | Ambiguous: ${c.ambiguous||0} | Conflict: ${c.conflict||0} | Unmatched XMLTV: ${c.unmatched||0}`;
+    renderMappingTable();
+  } catch (e) { document.getElementById("m-summary").textContent = "Error: " + e.message; }
+}
+
+function renderMappingTable() {
+  const filt = document.getElementById("m-filter").value;
+  const q = document.getElementById("m-search").value.toLowerCase();
+  const order = { override: 0, matched: 1, fuzzy: 2, ambiguous: 3, conflict: 4, ignored: 5, unmatched: 6 };
+  const rows = STATE.mappingRows.filter(r =>
+    (filt === "all" || r.status === filt) &&
+    (!q || (r.xmltv_id||"").toLowerCase().includes(q) || (r.xmltv_name||"").toLowerCase().includes(q) || (r.tvh_name||"").toLowerCase().includes(q))
+  ).sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9)).slice(0, 300);
+
+  const chOpts = STATE.channels.map(c => `<option value="${c.uuid}">${c.number ? `[${c.number}] ` : ""}${esc(c.name)}</option>`).join("");
+  document.getElementById("m-table").innerHTML = rows.map(r => `
+    <tr>
+      <td><code>${esc(r.xmltv_id)}</code></td>
+      <td>${esc(r.xmltv_name)}</td>
+      <td>${badge(r.status)}</td>
+      <td class="muted">${esc(r.method)} (${r.score})</td>
+      <td>${esc(r.tvh_name || "—")}</td>
+      <td>
+        <select style="max-width:220px" onchange="setOverride('${esc(r.xmltv_id)}', this.value)">
+          <option value="__CLEAR__" ${r.status!=="override"&&r.status!=="ignored"?"selected":""}>— Auto —</option>
+          <option value="" ${r.status==="ignored"?"selected":""}>🚫 Ignore channel</option>
+          ${chOpts.replace(`value="${r.tvh_uuid}"`, `value="${r.tvh_uuid}" selected`)}
+        </select>
+      </td>
+    </tr>`).join("") || '<tr><td colspan="6" class="muted">Click "Preview / Dry-Run Mapping" to inspect matches.</td></tr>';
+}
+
+async function setOverride(xmltvId, val) {
+  const gid = Number(document.getElementById("m-grabber").value);
+  await api(`/api/grabbers/${gid}/override`, {
+    method: "POST",
+    body: JSON.stringify({ xmltv_id: xmltvId, tvh_uuid: val === "" ? null : val }),
+  });
+  toast("Override saved — click Preview to refresh");
+}
+
+// --- PIPELINE ---
+async function loadPipeline() {
+  await loadGrabbers();
+  const r = await api("/api/postprocs");
+  STATE.postprocs = r.postprocs || [];
+  document.getElementById("p-scope").innerHTML = '<option value="">Global (all grabbers)</option>' +
+    STATE.grabbers.map(g => `<option value="${g.id}">Grabber: ${esc(g.name)}</option>`).join("");
+  document.getElementById("p-builtins").innerHTML = '<span class="muted">Quick-fill built-in script:</span> ' +
+    (r.builtin_scripts || []).map(s => `<button class="btn btn-sm" onclick="fillBuiltin('${esc(s.name)}','${esc(s.cmd)}')">+ ${esc(s.name)}</button>`).join("");
+  document.getElementById("p-test-id").innerHTML = STATE.postprocs.map(p => `<option value="${p.id}">#${p.id} ${esc(p.name)}</option>`).join("");
+  document.getElementById("p-list").innerHTML = STATE.postprocs.map((p, idx) => `
+    <tr>
+      <td>
+        <button class="btn btn-sm" ${idx===0?"disabled":""} onclick="movePostproc(${idx},-1)">↑</button>
+        <button class="btn btn-sm" ${idx===STATE.postprocs.length-1?"disabled":""} onclick="movePostproc(${idx},1)">↓</button>
+      </td>
+      <td>${p.grabber_id ? "Grabber #" + p.grabber_id : '<span class="badge">Global</span>'}</td>
+      <td><strong>${esc(p.name)}</strong></td>
+      <td><code>${esc(p.cmd)}</code></td>
+      <td><code>${esc(p.io_format)}</code></td>
+      <td>${esc(p.on_fail)}</td>
+      <td><button class="btn btn-sm btn-danger" onclick="deletePostproc(${p.id})">Del</button></td>
+    </tr>`).join("") || '<tr><td colspan="7" class="muted">No post-processors configured.</td></tr>';
+}
+
+function fillBuiltin(name, cmd) {
+  document.getElementById("p-name").value = name.replace(".py", "").replace(/_/g, " ");
+  document.getElementById("p-cmd").value = cmd;
+  document.getElementById("p-fmt").value = name === "genre_dvb.py" ? "xmltv" : "json";
+}
+
+async function createPostproc() {
+  try {
+    const scope = document.getElementById("p-scope").value;
+    await api("/api/postprocs", {
+      method: "POST",
+      body: JSON.stringify({
+        grabber_id: scope ? Number(scope) : null,
+        position: STATE.postprocs.length,
+        name: document.getElementById("p-name").value.trim(),
+        cmd: document.getElementById("p-cmd").value.trim(),
+        io_format: document.getElementById("p-fmt").value,
+        on_fail: document.getElementById("p-fail").value,
+        timeout_s: Number(document.getElementById("p-timeout").value) || 60,
+        env: JSON.parse(document.getElementById("p-env").value || "{}"),
+        enabled: true,
+      }),
+    });
+    toast("Post-processor added");
+    loadPipeline();
+  } catch (e) { toast("Error: " + e.message); }
+}
+
+async function movePostproc(idx, dir) {
+  const j = idx + dir;
+  if (j < 0 || j >= STATE.postprocs.length) return;
+  const ids = STATE.postprocs.map(p => p.id);
+  [ids[idx], ids[j]] = [ids[j], ids[idx]];
+  await api("/api/postprocs/reorder", { method: "POST", body: JSON.stringify({ ordered_ids: ids }) });
+  loadPipeline();
+}
+
+async function deletePostproc(id) {
+  await api(`/api/postprocs/${id}`, { method: "DELETE" });
+  toast("Deleted");
+  loadPipeline();
+}
+
+async function testPostproc() {
+  const id = document.getElementById("p-test-id").value;
+  if (!id) return;
+  const diffEl = document.getElementById("p-diff");
+  diffEl.style.display = "block";
+  diffEl.textContent = "Running step...";
+  try {
+    const r = await api(`/api/postprocs/${id}/test`, {
+      method: "POST",
+      body: JSON.stringify({ sample_xml: document.getElementById("p-sample").value }),
+    });
+    diffEl.textContent = (r.ok ? "✓ OK\n" : "✗ ERROR: " + r.error + "\n") +
+      (r.stderr ? "STDERR:\n" + r.stderr + "\n\n" : "") +
+      "DIFF:\n" + (r.diff || "(no changes)");
+  } catch (e) { diffEl.textContent = "ERROR: " + e.message; }
+}
+
+// --- JSON INGEST ---
+async function loadIngest() {
+  const r = await api("/api/ingest/tokens");
+  document.getElementById("t-list").innerHTML = (r.tokens || []).map(t => `
+    <tr><td>${esc(t.label)}</td><td><code>${esc(t.token_prefix)}</code></td><td class="muted">${esc(t.created_at)}</td>
+    <td><button class="btn btn-sm btn-danger" onclick="deleteToken(${t.id})">Revoke</button></td></tr>`).join("") || '<tr><td colspan="4" class="muted">No tokens yet.</td></tr>';
+  document.getElementById("t-logs").innerHTML = (r.logs || []).map(l => `
+    <tr><td class="muted">${esc(l.received_at)}</td><td>${esc(l.token_label)}</td><td>${l.channels_count}</td><td>${l.programmes_accepted}</td><td>${(l.rejected||[]).length}</td><td class="muted">${esc(l.error || "")}</td></tr>`).join("") || '<tr><td colspan="6" class="muted">No JSON payloads ingested yet.</td></tr>';
+}
+
+async function createToken() {
+  const label = document.getElementById("t-label").value.trim() || "api-client";
+  const r = await api("/api/ingest/tokens", { method: "POST", body: JSON.stringify({ label }) });
+  document.getElementById("t-raw").textContent = r.token;
+  document.getElementById("t-created").style.display = "block";
+  document.getElementById("t-label").value = "";
+  loadIngest();
+}
+
+async function deleteToken(id) {
+  await api(`/api/ingest/tokens/${id}`, { method: "DELETE" });
+  loadIngest();
+}
+
+// --- LOGS & SETTINGS ---
+async function loadLogsAndSettings() {
+  const [sr, lr] = await Promise.all([api("/api/settings"), api("/api/logs?limit=50")]);
+  const s = sr.settings || {};
+  document.getElementById("s-url").value = s.tvh_url || "";
+  document.getElementById("s-user").value = s.tvh_user || "";
+  document.getElementById("s-pass").value = s.tvh_pass || "";
+  document.getElementById("s-sock").value = s.xmltv_sock || "";
+  document.getElementById("s-batch").value = s.batch_size || "50";
+  document.getElementById("s-bind").value = s.enforce_tvh_bindings || "1";
+  document.getElementById("s-rerun").value = s.trigger_tvh_rerun || "0";
+
+  document.getElementById("l-runs").innerHTML = (lr.runs || []).map(r => `
+    <tr>
+      <td>#${r.id}</td><td class="muted">${esc(r.started)}</td><td>${esc(r.grabber_name)}</td><td>${esc(r.stage)}</td>
+      <td>${badge(r.status)}</td><td>${r.channels_matched} / ${r.unmatched}</td><td>${r.programmes_in} → ${r.programmes_out}</td>
+      <td><details><summary style="cursor:pointer">view</summary><pre class="console">${esc(r.log_text || r.error || "")}</pre></details></td>
+    </tr>`).join("") || '<tr><td colspan="8" class="muted">No runs logged yet.</td></tr>';
+}
+
+async function saveSettings() {
+  await api("/api/settings", {
+    method: "PUT",
+    body: JSON.stringify({
+      tvh_url: document.getElementById("s-url").value.trim(),
+      tvh_user: document.getElementById("s-user").value.trim(),
+      tvh_pass: document.getElementById("s-pass").value,
+      xmltv_sock: document.getElementById("s-sock").value.trim(),
+      batch_size: document.getElementById("s-batch").value,
+      enforce_tvh_bindings: document.getElementById("s-bind").value,
+      trigger_tvh_rerun: document.getElementById("s-rerun").value,
+    }),
+  });
+  toast("Settings saved");
+  loadDashboard();
+}
+
+loadDashboard();
+previewCron("0 */6 * * *");
+</script>
+</body>
+</html>
