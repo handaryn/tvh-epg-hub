@@ -224,7 +224,7 @@ class TestTvhEpgHub(unittest.TestCase):
             self.assertIn("Sports", pushed_xml)
             self.assertIn('<episode-num system="xmltv_ns">3.12.</episode-num>', pushed_xml)
 
-            # Test DeltaMikeCharlie JSON EPG Ingestion endpoint
+            # Test Direct JSON EPG Ingestion endpoint
             tok_resp = self.client.post("/api/ingest/tokens", json={"label": "unit-test"})
             raw_token = tok_resp.json()["token"]
 

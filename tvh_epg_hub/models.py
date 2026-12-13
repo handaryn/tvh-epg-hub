@@ -60,7 +60,7 @@ class XmltvDocument:
     programmes: List[XmltvProgramme] = field(default_factory=list)
 
 
-# --- Pydantic schemas for DeltaMikeCharlie JSON EPG Ingestion & API ---
+# --- Pydantic schemas for JSON EPG Ingestion & API ---
 
 class EpisodeInfo(BaseModel):
     season: Optional[int] = None

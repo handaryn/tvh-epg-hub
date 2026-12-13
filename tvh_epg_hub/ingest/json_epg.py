@@ -24,7 +24,7 @@ def generate_token() -> tuple[str, str, str]:
 
 def ingest_json_epg(db: Database, payload: JsonEpgPayload, token_label: str) -> Dict[str, Any]:
     """
-    DeltaMikeCharlie's JSON EPG Ingestion:
+    Direct JSON EPG Ingestion:
     - Direct 1:1 channel mapping via TVH channel UUID (validated against tvh_channel_cache)
     - Zero fuzzy matching
     - Supports multilingual title/subtitle/desc, episode xmltv_ns + onscreen, cast/credits, images, DVB content codes

@@ -246,7 +246,7 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
             raise HTTPException(404, "Post-processor not found")
         return await asyncio.to_thread(test_step_sample, step, body.sample_xml.encode("utf-8"))
 
-    # --- DeltaMikeCharlie JSON EPG Ingestion (Endpoint 4) ---
+    # --- Direct JSON EPG Ingestion (Endpoint 4) ---
     def _verify_bearer(authorization: Optional[str] = Header(default=None)) -> Dict[str, Any]:
         if not authorization or not authorization.lower().startswith("bearer "):
             raise HTTPException(401, "Missing Bearer token")
