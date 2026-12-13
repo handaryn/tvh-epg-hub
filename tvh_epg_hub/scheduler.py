@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import subprocess
 import threading
 import time
 from collections import defaultdict
@@ -96,8 +98,11 @@ class HubOrchestrator:
         self._stop_evt = threading.Event()
         self._sched_thread: Optional[threading.Thread] = None
         self._last_fired: Dict[int, str] = {}
+        self._last_task_fired: Dict[int, str] = {}
         self._running_locks: Dict[int, threading.Lock] = defaultdict(threading.Lock)
+        self._task_locks: Dict[int, threading.Lock] = defaultdict(threading.Lock)
         self._sse_queues: Dict[int, List[asyncio.Queue]] = defaultdict(list)
+        self._task_sse_queues: Dict[int, List[asyncio.Queue]] = defaultdict(list)
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._channel_cache: Dict[int, tuple[float, Dict[str, XmltvChannel]]] = {}
 
@@ -117,6 +122,17 @@ class HubOrchestrator:
                     if _cron_matches(now, _parse_cron(g["cron"])):
                         self._last_fired[g["id"]] = minute_key
                         threading.Thread(target=self.run_grabber, args=(g["id"],), daemon=True).start()
+                except Exception:
+                    pass
+            for t in self.db.list_tasks():
+                if not t["enabled"] or not (t.get("cron") or "").strip():
+                    continue
+                if self._last_task_fired.get(t["id"]) == minute_key:
+                    continue
+                try:
+                    if _cron_matches(now, _parse_cron(t["cron"])):
+                        self._last_task_fired[t["id"]] = minute_key
+                        threading.Thread(target=self.run_task, args=(t["id"],), daemon=True).start()
                 except Exception:
                     pass
 
@@ -141,6 +157,82 @@ class HubOrchestrator:
     def unsubscribe_logs(self, grabber_id: int, q: asyncio.Queue):
         if q in self._sse_queues[grabber_id]:
             self._sse_queues[grabber_id].remove(q)
+
+    def subscribe_task_logs(self, task_id: int) -> asyncio.Queue:
+        q: asyncio.Queue = asyncio.Queue(maxsize=500)
+        self._task_sse_queues[task_id].append(q)
+        return q
+
+    def unsubscribe_task_logs(self, task_id: int, q: asyncio.Queue):
+        if q in self._task_sse_queues[task_id]:
+            self._task_sse_queues[task_id].remove(q)
+
+    def _emit_task_log(self, task_id: int, line: str, buf: List[str]):
+        ts = time.strftime("%H:%M:%S")
+        msg = f"[{ts}] {line}"
+        buf.append(msg)
+        if self._loop and self._task_sse_queues.get(task_id):
+            for q in list(self._task_sse_queues[task_id]):
+                self._loop.call_soon_threadsafe(self._safe_put, q, msg)
+
+    def run_task(self, task_id: int) -> Dict[str, Any]:
+        lock = self._task_locks[task_id]
+        if not lock.acquire(blocking=False):
+            return {"ok": False, "error": "Task is already running"}
+        t = self.db.get_task(task_id)
+        if not t:
+            lock.release()
+            return {"ok": False, "error": "Task not found"}
+        t0 = time.time()
+        logs: List[str] = []
+        status = "ok"
+        err_msg = None
+        try:
+            self._emit_task_log(task_id, f"=== Running task '{t['name']}': {t['cmd']} ===", logs)
+            env = os.environ.copy()
+            env.update({str(k): str(v) for k, v in (t.get("env") or {}).items()})
+            proc = subprocess.Popen(
+                t["cmd"],
+                shell=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                env=env,
+            )
+            deadline = t0 + int(t.get("timeout_s") or 300)
+            timed_out = False
+            assert proc.stdout is not None
+            for raw_line in proc.stdout:
+                self._emit_task_log(task_id, raw_line.rstrip("\r\n"), logs)
+                if time.time() > deadline:
+                    proc.kill()
+                    timed_out = True
+                    break
+            rc = proc.wait(timeout=5)
+            dur = time.time() - t0
+            if timed_out:
+                status = "error"
+                err_msg = f"Timed out after {t.get('timeout_s', 300)}s"
+                self._emit_task_log(task_id, f"ERROR: {err_msg}", logs)
+            elif rc != 0:
+                status = "error"
+                err_msg = f"Exited with code {rc}"
+                self._emit_task_log(task_id, f"ERROR: {err_msg} ({dur:.2f}s)", logs)
+            else:
+                self._emit_task_log(task_id, f"=== Completed OK in {dur:.2f}s ===", logs)
+            self.db.update_task_run_state(task_id, status, dur, "\n".join(logs))
+            return {"ok": status == "ok", "status": status, "duration_s": round(dur, 2), "error": err_msg}
+        except Exception as e:
+            dur = time.time() - t0
+            self._emit_task_log(task_id, f"ERROR: {e}", logs)
+            self.db.update_task_run_state(task_id, "error", dur, "\n".join(logs))
+            return {"ok": False, "status": "error", "duration_s": round(dur, 2), "error": str(e)}
+        finally:
+            if self._loop and self._task_sse_queues.get(task_id):
+                for q in list(self._task_sse_queues[task_id]):
+                    self._loop.call_soon_threadsafe(self._safe_put, q, "__DONE__")
+            lock.release()
 
     def _emit_log(self, grabber_id: int, line: str, buf: List[str]):
         ts = time.strftime("%H:%M:%S")

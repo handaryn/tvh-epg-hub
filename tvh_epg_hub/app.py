@@ -39,6 +39,15 @@ class TokenIn(BaseModel):
     label: str
 
 
+class ScriptTaskIn(BaseModel):
+    name: str
+    cmd: str
+    cron: str = ""
+    timeout_s: int = 300
+    env: Dict[str, str] = {}
+    enabled: bool = True
+
+
 def create_app(db_path: Optional[str] = None) -> FastAPI:
     db = Database(db_path) if db_path else Database()
     orch = HubOrchestrator(db)
@@ -276,6 +285,68 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
         if not db.delete_ingest_token(key_id):
             raise HTTPException(404, "Token not found")
         return {"ok": True}
+
+    # --- Script Tasks ---
+    @app.get("/api/tasks")
+    async def api_list_tasks():
+        items = db.list_tasks()
+        for t in items:
+            t["next_runs"] = next_cron_runs(t["cron"], 3) if (t["enabled"] and t.get("cron")) else []
+        return {"tasks": items}
+
+    @app.post("/api/tasks")
+    async def api_create_task(body: ScriptTaskIn):
+        try:
+            t = db.create_task(body.model_dump())
+        except Exception as e:
+            raise HTTPException(400, str(e))
+        t["next_runs"] = next_cron_runs(t["cron"], 3) if (t["enabled"] and t.get("cron")) else []
+        return t
+
+    @app.put("/api/tasks/{task_id}")
+    async def api_update_task(task_id: int, body: ScriptTaskIn):
+        t = db.update_task(task_id, body.model_dump())
+        if not t:
+            raise HTTPException(404, "Task not found")
+        t["next_runs"] = next_cron_runs(t["cron"], 3) if (t["enabled"] and t.get("cron")) else []
+        return t
+
+    @app.delete("/api/tasks/{task_id}")
+    async def api_delete_task(task_id: int):
+        if not db.delete_task(task_id):
+            raise HTTPException(404, "Task not found")
+        return {"ok": True}
+
+    @app.post("/api/tasks/{task_id}/run")
+    async def api_run_task(task_id: int, background: bool = True):
+        if not db.get_task(task_id):
+            raise HTTPException(404, "Task not found")
+        if background:
+            threading.Thread(target=orch.run_task, args=(task_id,), daemon=True).start()
+            return {"ok": True, "started": True}
+        return await asyncio.to_thread(orch.run_task, task_id)
+
+    @app.get("/api/tasks/{task_id}/stream")
+    async def api_stream_task_logs(task_id: int, request: Request):
+        q = orch.subscribe_task_logs(task_id)
+
+        async def event_gen():
+            try:
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    try:
+                        msg = await asyncio.wait_for(q.get(), timeout=15.0)
+                        if msg == "__DONE__":
+                            yield "event: done\ndata: finished\n\n"
+                            break
+                        yield f"data: {msg}\n\n"
+                    except asyncio.TimeoutError:
+                        yield ": keepalive\n\n"
+            finally:
+                orch.unsubscribe_task_logs(task_id, q)
+
+        return StreamingResponse(event_gen(), media_type="text/event-stream")
 
     # --- Logs & Settings ---
     @app.get("/api/logs")

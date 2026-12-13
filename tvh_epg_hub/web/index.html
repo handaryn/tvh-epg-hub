@@ -74,6 +74,7 @@
   <button onclick="showTab('grabbers', this)">Grabbers</button>
   <button onclick="showTab('mapping', this)">Mapping</button>
   <button onclick="showTab('pipeline', this)">Post-Processing</button>
+  <button onclick="showTab('tasks', this)">Scripts / Tasks</button>
   <button onclick="showTab('ingest', this)">JSON Ingest API</button>
   <button onclick="showTab('logs', this)">Logs &amp; Settings</button>
 </nav>
@@ -260,6 +261,40 @@
     </div>
   </section>
 
+  <!-- 4b. SCRIPTS / TASKS -->
+  <section id="tab-tasks" class="tab">
+    <div class="card">
+      <h2 id="st-form-title">+ Add Script / Scheduled Task</h2>
+      <input type="hidden" id="st-id" />
+      <div class="form-grid">
+        <div><label>Task Name</label><input id="st-name" placeholder="e.g. Update M3U Playlist / Scan PDC Muxes" /></div>
+        <div style="grid-column: span 2"><label>Command / Script</label><input id="st-cmd" placeholder="python3 /path/to/update_m3u.py" /></div>
+      </div>
+      <div class="form-grid">
+        <div><label>Cron Schedule (UTC, blank = manual only) <span id="st-cron-preview" class="muted"></span></label><input id="st-cron" value="0 */4 * * *" oninput="previewTaskCron(this.value)" /></div>
+        <div><label>Timeout (s)</label><input id="st-timeout" type="number" value="300" /></div>
+        <div><label>Env Vars (JSON, optional)</label><input id="st-env" value="{}" /></div>
+        <div style="display:flex;align-items:flex-end;gap:10px">
+          <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer"><input type="checkbox" id="st-enabled" checked style="width:auto" /> Enabled</label>
+          <button class="btn btn-primary" onclick="saveTask()">Save Task</button>
+          <button class="btn" onclick="resetTaskForm()">Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Configured Scripts &amp; Tasks</h2>
+      <table>
+        <thead><tr><th>Name</th><th>Command</th><th>Schedule / Next Run</th><th>Last Run</th><th>Actions</th></tr></thead>
+        <tbody id="st-list"></tbody>
+      </table>
+      <div id="st-live-box" style="display:none;margin-top:14px">
+        <div class="row" style="justify-content:space-between"><strong id="st-live-title">Live Script Output</strong><button class="btn btn-sm" onclick="document.getElementById('st-live-box').style.display='none'">Close</button></div>
+        <pre id="st-live-log" class="console"></pre>
+      </div>
+    </div>
+  </section>
+
   <!-- 5. JSON INGEST -->
   <section id="tab-ingest" class="tab">
     <div class="grid grid-2">
@@ -366,6 +401,7 @@ function showTab(name, btn) {
   if (name === "grabbers") loadGrabbers();
   if (name === "mapping") loadMappingTab();
   if (name === "pipeline") loadPipeline();
+  if (name === "tasks") loadTasks();
   if (name === "ingest") loadIngest();
   if (name === "logs") loadLogsAndSettings();
 }
@@ -762,6 +798,106 @@ async function testPostproc() {
       (r.stderr ? "STDERR:\n" + r.stderr + "\n\n" : "") +
       "DIFF:\n" + (r.diff || "(no changes)");
   } catch (e) { diffEl.textContent = "ERROR: " + e.message; }
+}
+
+// --- SCRIPT TASKS ---
+async function previewTaskCron(expr) {
+  if (!expr.trim()) { document.getElementById("st-cron-preview").textContent = "Manual only"; return; }
+  try {
+    const r = await api("/api/cron/preview?expr=" + encodeURIComponent(expr));
+    document.getElementById("st-cron-preview").textContent = r.valid ? ("Next: " + r.next_runs[0]) : "Invalid cron";
+  } catch {}
+}
+
+async function loadTasks() {
+  const r = await api("/api/tasks");
+  STATE.tasks = r.tasks || [];
+  document.getElementById("st-list").innerHTML = STATE.tasks.map(t => `
+    <tr>
+      <td><strong>${esc(t.name)}</strong> ${t.enabled ? "" : '<span class="badge b-ignored">disabled</span>'}</td>
+      <td><code>${esc(t.cmd)}</code></td>
+      <td><code>${esc(t.cron || "manual")}</code><div class="muted">${(t.next_runs||[]).slice(0,1).map(esc).join("")}</div></td>
+      <td>${t.last_status ? badge(t.last_status) : "—"} ${t.last_duration_s != null ? `<span class="muted">(${t.last_duration_s}s)</span>` : ""}<div class="muted">${esc(t.last_run || "")}</div></td>
+      <td class="row">
+        <button class="btn btn-sm btn-primary" onclick="runTaskLive(${t.id})">▶ Run</button>
+        <button class="btn btn-sm" onclick="viewTaskLog(${t.id})">Log</button>
+        <button class="btn btn-sm" onclick="editTask(${t.id})">Edit</button>
+        <button class="btn btn-sm btn-danger" onclick="deleteTask(${t.id})">Del</button>
+      </td>
+    </tr>`).join("") || '<tr><td colspan="5" class="muted">No script tasks yet. Add your M3U / mux / helper scripts above!</td></tr>';
+}
+
+function resetTaskForm() {
+  document.getElementById("st-id").value = "";
+  document.getElementById("st-form-title").textContent = "+ Add Script / Scheduled Task";
+  document.getElementById("st-name").value = "";
+  document.getElementById("st-cmd").value = "";
+  document.getElementById("st-cron").value = "0 */4 * * *";
+  document.getElementById("st-timeout").value = "300";
+  document.getElementById("st-env").value = "{}";
+  document.getElementById("st-enabled").checked = true;
+}
+
+function editTask(id) {
+  const t = (STATE.tasks || []).find(x => x.id === id);
+  if (!t) return;
+  document.getElementById("st-id").value = t.id;
+  document.getElementById("st-form-title").textContent = "Edit Task #" + t.id;
+  document.getElementById("st-name").value = t.name;
+  document.getElementById("st-cmd").value = t.cmd;
+  document.getElementById("st-cron").value = t.cron || "";
+  document.getElementById("st-timeout").value = t.timeout_s;
+  document.getElementById("st-env").value = JSON.stringify(t.env || {});
+  document.getElementById("st-enabled").checked = t.enabled;
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+async function saveTask() {
+  try {
+    const id = document.getElementById("st-id").value;
+    const body = {
+      name: document.getElementById("st-name").value.trim(),
+      cmd: document.getElementById("st-cmd").value.trim(),
+      cron: document.getElementById("st-cron").value.trim(),
+      timeout_s: Number(document.getElementById("st-timeout").value) || 300,
+      env: JSON.parse(document.getElementById("st-env").value || "{}"),
+      enabled: document.getElementById("st-enabled").checked,
+    };
+    if (id) await api(`/api/tasks/${id}`, { method: "PUT", body: JSON.stringify(body) });
+    else await api("/api/tasks", { method: "POST", body: JSON.stringify(body) });
+    toast("Task saved");
+    resetTaskForm();
+    loadTasks();
+  } catch (e) { toast("Error: " + e.message); }
+}
+
+async function deleteTask(id) {
+  if (!confirm("Delete this script task?")) return;
+  await api(`/api/tasks/${id}`, { method: "DELETE" });
+  toast("Deleted");
+  loadTasks();
+}
+
+function viewTaskLog(id) {
+  const t = (STATE.tasks || []).find(x => x.id === id);
+  if (!t) return;
+  document.getElementById("st-live-box").style.display = "block";
+  document.getElementById("st-live-title").textContent = `Last Output: ${t.name}`;
+  document.getElementById("st-live-log").textContent = t.last_log || "(no output yet)";
+}
+
+async function runTaskLive(id) {
+  const t = (STATE.tasks || []).find(x => x.id === id);
+  const box = document.getElementById("st-live-box");
+  const log = document.getElementById("st-live-log");
+  box.style.display = "block";
+  document.getElementById("st-live-title").textContent = `Live Output: ${t ? t.name : ("#" + id)}`;
+  log.textContent = "Starting script...\n";
+  const es = new EventSource(`/api/tasks/${id}/stream`);
+  es.onmessage = (ev) => { log.textContent += ev.data + "\n"; log.scrollTop = log.scrollHeight; };
+  es.addEventListener("done", () => { es.close(); loadTasks(); });
+  es.onerror = () => { es.close(); };
+  await api(`/api/tasks/${id}/run?background=true`, { method: "POST" });
 }
 
 // --- JSON INGEST ---

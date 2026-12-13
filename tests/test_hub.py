@@ -267,6 +267,16 @@ class TestTvhEpgHub(unittest.TestCase):
             self.assertIn('<episode-num system="xmltv_ns">1.4.</episode-num>', pushed_json_xml)
             self.assertIn('role="The Doctor"', pushed_json_xml)
 
+            # Verify Script Tasks CRUD + synchronous run
+            t_resp = self.client.post("/api/tasks", json={"name": "Echo M3U Test", "cmd": "echo hello_m3u", "cron": "0 */4 * * *"})
+            self.assertEqual(t_resp.status_code, 200)
+            tid = t_resp.json()["id"]
+            trun = self.client.post(f"/api/tasks/{tid}/run?background=false")
+            self.assertEqual(trun.status_code, 200)
+            self.assertTrue(trun.json()["ok"])
+            tlist = self.client.get("/api/tasks").json()["tasks"]
+            self.assertIn("hello_m3u", tlist[0]["last_log"])
+
             # Verify WebUI HTML loads cleanly
             ui_resp = self.client.get("/")
             self.assertEqual(ui_resp.status_code, 200)

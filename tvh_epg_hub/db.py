@@ -129,6 +129,20 @@ CREATE TABLE IF NOT EXISTS json_ingest_log (
     rejected_json TEXT NOT NULL DEFAULT '[]',
     error TEXT
 );
+
+CREATE TABLE IF NOT EXISTS script_task (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    cmd TEXT NOT NULL,
+    cron TEXT NOT NULL DEFAULT '0 * * * *',
+    timeout_s INTEGER NOT NULL DEFAULT 300,
+    env_json TEXT NOT NULL DEFAULT '{}',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    last_run TEXT,
+    last_status TEXT,
+    last_duration_s REAL,
+    last_log TEXT
+);
 """
 
 DEFAULT_SETTINGS = {
@@ -611,3 +625,72 @@ class Database:
                 d["rejected"] = json.loads(d.pop("rejected_json") or "[]")
                 out.append(d)
             return out
+
+    # --- Script Tasks ---
+    def list_tasks(self) -> List[Dict[str, Any]]:
+        with self.conn() as c:
+            rows = c.execute("SELECT * FROM script_task ORDER BY id ASC").fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                d["env"] = json.loads(d.pop("env_json") or "{}")
+                d["enabled"] = bool(d["enabled"])
+                out.append(d)
+            return out
+
+    def get_task(self, task_id: int) -> Optional[Dict[str, Any]]:
+        for t in self.list_tasks():
+            if t["id"] == task_id:
+                return t
+        return None
+
+    def create_task(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        with self.conn() as c:
+            cur = c.execute(
+                """
+                INSERT INTO script_task(name, cmd, cron, timeout_s, env_json, enabled)
+                VALUES(?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    data["name"],
+                    data["cmd"],
+                    data.get("cron", ""),
+                    int(data.get("timeout_s", 300)),
+                    json.dumps(data.get("env") or {}),
+                    1 if data.get("enabled", True) else 0,
+                ),
+            )
+            tid = cur.lastrowid
+        return self.get_task(tid)
+
+    def update_task(self, task_id: int, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        with self.conn() as c:
+            if not c.execute("SELECT id FROM script_task WHERE id=?", (task_id,)).fetchone():
+                return None
+            fields, vals = [], []
+            for col in ("name", "cmd", "cron", "timeout_s"):
+                if col in data and data[col] is not None:
+                    fields.append(f"{col}=?")
+                    vals.append(data[col])
+            if "env" in data and data["env"] is not None:
+                fields.append("env_json=?")
+                vals.append(json.dumps(data["env"]))
+            if "enabled" in data and data["enabled"] is not None:
+                fields.append("enabled=?")
+                vals.append(1 if data["enabled"] else 0)
+            if fields:
+                vals.append(task_id)
+                c.execute(f"UPDATE script_task SET {', '.join(fields)} WHERE id=?", vals)
+        return self.get_task(task_id)
+
+    def delete_task(self, task_id: int) -> bool:
+        with self.conn() as c:
+            return c.execute("DELETE FROM script_task WHERE id=?", (task_id,)).rowcount > 0
+
+    def update_task_run_state(self, task_id: int, status: str, duration_s: float, log_text: str):
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        with self.conn() as c:
+            c.execute(
+                "UPDATE script_task SET last_run=?, last_status=?, last_duration_s=?, last_log=? WHERE id=?",
+                (now, status, round(duration_s, 2), log_text[-16000:], task_id),
+            )
