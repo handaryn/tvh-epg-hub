@@ -29,6 +29,9 @@ Standalone Python EPG Hub + WebUI implementing the EPG improvements discussed in
    - Bearer-token-authenticated JSON endpoint accepting direct 1:1 TVH channel UUIDs (zero fuzzy matching).
    - Full support for multilingual `title`/`subtitle`/`desc`, `episode`, `dvb_content`, `credits`, `images`, `rating`, `year`, `new`.
 
+5. **Scripts / Tasks Scheduler**
+   - Schedule and live-run custom M3U playlist/mux/EPG helper scripts with cron schedules, timeouts, custom environment variables, and live SSE-streamed output.
+
 ## Quick Start
 
 ```bash
@@ -40,6 +43,21 @@ python3 run.py
 ```
 
 Configure your Tvheadend URL, credentials, and `xmltv.sock` path in the **Logs & Settings** tab (or via environment variables `TVH_URL`, `TVH_USER`, `TVH_PASS`, `TVH_XMLTV_SOCK`, `EPGHUB_PORT`).
+
+## Security & Authentication
+
+Because grabbers (`pipe://`), post-processors, and **Scripts / Tasks** execute shell commands on the host, **do not expose port `8765` to the public internet**, and enable HTTP Basic Auth on LAN deployments:
+
+```bash
+export EPGHUB_USER=admin
+export EPGHUB_PASS="your-strong-password"
+python3 run.py
+```
+
+- When `EPGHUB_PASS` is set, the WebUI (`/`) and all admin `/api/*` endpoints require HTTP Basic Auth (verified with constant-time `hmac.compare_digest`).
+- `POST /api/v1/epg` remains authenticated via its own SHA-256-hashed **Bearer API tokens** (so Home Assistant, scripts, and external pushers continue working without Basic Auth).
+- `GET /api/settings` masks `tvh_pass` and never returns it in plaintext; saving settings with a blank password keeps the stored password intact.
+- Lock down local runtime files on the host: `chmod 700 data && chmod 600 data/*`.
 
 ## Run Tests
 
