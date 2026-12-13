@@ -285,6 +285,48 @@ class TestTvhEpgHub(unittest.TestCase):
             stop_evt.set()
             t.join(timeout=2)
 
+    def test_05_security_auth_and_password_masking(self):
+        import base64
+
+        # 1. Password masking in /api/settings
+        r = self.client.put("/api/settings", json={"tvh_user": "alice", "tvh_pass": "supersecret"})
+        self.assertEqual(r.status_code, 200)
+        s = r.json()["settings"]
+        self.assertEqual(s["tvh_pass"], "")
+        self.assertTrue(s["tvh_pass_set"])
+        # Blank tvh_pass update must preserve stored password
+        self.client.put("/api/settings", json={"tvh_user": "alice", "tvh_pass": ""})
+        self.assertEqual(self.app.state.db.get_settings()["tvh_pass"], "supersecret")
+
+        # 2. HTTP Basic Auth when EPGHUB_PASS is set (exempting /api/v1/epg Bearer route)
+        old_u = os.environ.get("EPGHUB_USER")
+        old_p = os.environ.get("EPGHUB_PASS")
+        os.environ["EPGHUB_USER"] = "hubadmin"
+        os.environ["EPGHUB_PASS"] = "s3cr3t!"
+        try:
+            self.assertEqual(self.client.get("/").status_code, 401)
+            self.assertEqual(self.client.get("/api/settings").status_code, 401)
+
+            bad = base64.b64encode(b"hubadmin:wrong").decode()
+            self.assertEqual(self.client.get("/api/settings", headers={"Authorization": f"Basic {bad}"}).status_code, 401)
+
+            good = base64.b64encode(b"hubadmin:s3cr3t!").decode()
+            self.assertEqual(self.client.get("/api/settings", headers={"Authorization": f"Basic {good}"}).status_code, 200)
+
+            # /api/v1/epg should still check Bearer auth (not Basic auth -> 401 Missing Bearer token, not Basic realm)
+            ing = self.client.post("/api/v1/epg", json={"channels": []})
+            self.assertEqual(ing.status_code, 401)
+            self.assertIn("Bearer", ing.text)
+        finally:
+            if old_u is None:
+                os.environ.pop("EPGHUB_USER", None)
+            else:
+                os.environ["EPGHUB_USER"] = old_u
+            if old_p is None:
+                os.environ.pop("EPGHUB_PASS", None)
+            else:
+                os.environ["EPGHUB_PASS"] = old_p
+
 
 if __name__ == "__main__":
     unittest.main()

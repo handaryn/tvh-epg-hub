@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hmac
 import os
 import threading
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from .db import Database
@@ -62,6 +64,31 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
     app = FastAPI(title="TVH EPG Hub", version="1.0.0", lifespan=lifespan)
     app.state.db = db
     app.state.orch = orch
+
+    # --- Optional HTTP Basic Auth for Admin WebUI & API ---
+    # Active whenever EPGHUB_PASS is set in the environment.
+    # /api/v1/epg uses its own SHA-256 Bearer token auth and is exempt.
+    @app.middleware("http")
+    async def admin_basic_auth(request: Request, call_next):
+        req_pass = os.environ.get("EPGHUB_PASS", "")
+        if req_pass and request.url.path != "/api/v1/epg":
+            req_user = os.environ.get("EPGHUB_USER", "admin")
+            auth = request.headers.get("authorization", "")
+            ok = False
+            if auth.lower().startswith("basic "):
+                try:
+                    decoded = base64.b64decode(auth.split(" ", 1)[1].strip()).decode("utf-8")
+                    u, p = decoded.split(":", 1)
+                    ok = hmac.compare_digest(u, req_user) and hmac.compare_digest(p, req_pass)
+                except Exception:
+                    ok = False
+            if not ok:
+                return Response(
+                    content="Authentication required",
+                    status_code=401,
+                    headers={"WWW-Authenticate": 'Basic realm="TVH EPG Hub"'},
+                )
+        return await call_next(request)
 
     # --- UI ---
     @app.get("/", response_class=HTMLResponse)
@@ -353,14 +380,23 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
     async def api_logs(limit: int = 50):
         return {"runs": db.list_run_logs(limit)}
 
+    def _masked_settings(raw: Dict[str, Any]) -> Dict[str, Any]:
+        s = dict(raw)
+        s["tvh_pass_set"] = bool(s.get("tvh_pass"))
+        s["tvh_pass"] = ""
+        return s
+
     @app.get("/api/settings")
     async def api_get_settings():
-        s = dict(db.get_settings())
-        return {"settings": s}
+        return {"settings": _masked_settings(db.get_settings())}
 
     @app.put("/api/settings")
     async def api_put_settings(updates: Dict[str, Any]):
-        return {"settings": db.set_settings(updates)}
+        clean = dict(updates)
+        clean.pop("tvh_pass_set", None)
+        if not clean.get("tvh_pass"):
+            clean.pop("tvh_pass", None)
+        return {"settings": _masked_settings(db.set_settings(clean))}
 
     return app
 

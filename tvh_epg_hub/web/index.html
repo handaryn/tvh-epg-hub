@@ -930,7 +930,9 @@ async function loadLogsAndSettings() {
   const s = sr.settings || {};
   document.getElementById("s-url").value = s.tvh_url || "";
   document.getElementById("s-user").value = s.tvh_user || "";
-  document.getElementById("s-pass").value = s.tvh_pass || "";
+  const passEl = document.getElementById("s-pass");
+  passEl.value = "";
+  passEl.placeholder = s.tvh_pass_set ? "(saved — leave blank to keep)" : "";
   document.getElementById("s-sock").value = s.xmltv_sock || "";
   document.getElementById("s-batch").value = s.batch_size || "50";
   document.getElementById("s-bind").value = s.enforce_tvh_bindings || "1";
